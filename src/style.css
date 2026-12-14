@@ -469,3 +469,48 @@ form button:disabled {
   }
 }
 
+/* Separate app screens and responsive navigation */
+.app-shell { padding-bottom: 90px; }
+.app-nav {
+  display: flex; gap: 7px; padding: 9px; margin: 20px 0 28px;
+  border: 1px solid #29372e; border-radius: 15px; background: #171e19;
+}
+.nav-item {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 12px 8px; border: 0; border-radius: 10px; background: transparent;
+  color: #aab7ad; font-size: 13px; font-weight: 700;
+}
+.nav-item span { font-size: 18px; }
+.nav-item.active { background: #263d2d; color: #9be5ae; }
+.page-content { min-height: 60vh; }
+.panel {
+  margin-top: 24px; padding: 22px; border: 1px solid #29372e;
+  border-radius: 18px; background: #171e19;
+}
+.panel h2 { margin: 0 0 12px; font-size: 20px; }
+.quick-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.quick-actions button, .secondary-button {
+  padding: 11px 14px; border: 1px solid #49634f; border-radius: 10px;
+  background: #1c2a20; color: #a8edba; font-weight: 700;
+}
+.secondary-button { margin-top: 18px; }
+.panel form { margin-top: 18px; }
+.mobile-nav-spacer { display: none; }
+@media (max-width: 650px) {
+  .app-shell { padding: 16px 16px 100px; }
+  .app-nav {
+    position: fixed; z-index: 9; left: 10px; right: 10px; bottom: 8px;
+    margin: 0; padding: 7px 4px; gap: 2px; border-radius: 16px;
+    background: #18221bfa; box-shadow: 0 8px 30px #0009;
+    backdrop-filter: blur(12px);
+  }
+  .nav-item { flex-direction: column; gap: 3px; padding: 7px 2px; font-size: 10px; }
+  .nav-item span { font-size: 18px; line-height: 20px; }
+  .mobile-nav-spacer { display: block; height: 8px; }
+  .section-heading { align-items: flex-start; }
+}
+@media (min-width: 651px) {
+  .app-nav { position: sticky; top: 10px; z-index: 5; }
+}
+
+
