@@ -309,3 +309,89 @@ form button:disabled {
   .member-modal { padding: 18px; }
 }
 
+/* Attendance tracking */
+.attendance-section {
+  margin-top: 26px;
+  padding: 23px;
+  border: 1px solid #29372e;
+  border-radius: 18px;
+  background: #171e19;
+}
+
+.attendance-section h2 {
+  margin: 5px 0;
+  font-size: 23px;
+}
+
+.attendance-section .eyebrow {
+  margin: 0;
+}
+
+.attendance-section .muted {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.attendance-list {
+  display: grid;
+  gap: 10px;
+}
+
+.attendance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px;
+  border: 1px solid #303d34;
+  border-radius: 12px;
+  background: #111813;
+}
+
+.attendance-member-info {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.attendance-member-info strong {
+  font-size: 14px;
+}
+
+.attendance-member-info small {
+  color: #9aa79e;
+  font-size: 12px;
+}
+
+.checkin-button {
+  padding: 9px 13px;
+  border: 0;
+  border-radius: 9px;
+  background: #8ee0a6;
+  color: #102017;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.checkin-button:disabled {
+  opacity: 0.6;
+}
+
+.checked-in-label {
+  color: #8ee0a6;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .attendance-section {
+    padding: 16px;
+  }
+
+  .attendance-row {
+    padding: 11px;
+  }
+}
+
+
