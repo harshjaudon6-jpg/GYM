@@ -55,6 +55,15 @@ export default function App() {
   const [attendanceLoading, setAttendanceLoading] = useState('')
   const [attendanceMessage, setAttendanceMessage] = useState('')
 
+  const [payments, setPayments] = useState([])
+  const [showPaymentForm, setShowPaymentForm] = useState(false)
+  const [paymentMember, setPaymentMember] = useState(null)
+  const [paymentAmount, setPaymentAmount] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState('Cash')
+  const [paymentLoading, setPaymentLoading] = useState(false)
+  const [paymentMessage, setPaymentMessage] = useState('')
+  const [paymentSearch, setPaymentSearch] = useState('')
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session)
@@ -74,6 +83,7 @@ export default function App() {
       setGym(null)
       setMembers([])
       setTodayAttendance([])
+      setPayments([])
     }
   }, [session])
 
@@ -101,7 +111,7 @@ export default function App() {
         timeZone: 'Asia/Kolkata'
       })
 
-    const [memberCount, attendance, payments, expiring] =
+    const [memberCount, attendance, dailyPayments, expiring] =
       await Promise.all([
         supabase.from('members')
           .select('id', { count: 'exact', head: true })
@@ -134,13 +144,14 @@ export default function App() {
     setStats({
       members: memberCount.count || 0,
       attendance: attendance.data?.length || 0,
-      collections: (payments.data || []).reduce(
+      collections: (dailyPayments.data || []).reduce(
         (sum, p) => sum + Number(p.amount), 0
       ),
       expiring: expiring.count || 0
     })
 
     await loadMembers(gymData.id)
+    await loadPayments(gymData.id)
   }
 
   async function loadMembers(gymId = gym?.id) {
@@ -157,6 +168,62 @@ export default function App() {
     } else {
       setMembers(data || [])
     }
+  }
+
+  async function loadPayments(gymId = gym?.id) {
+    if (!gymId) return
+
+    const { data, error } = await supabase
+      .from('payments')
+      .select('id, member_id, amount, method, paid_at, members(name, phone)')
+      .eq('gym_id', gymId)
+      .order('paid_at', { ascending: false })
+      .limit(100)
+
+    if (error) {
+      setPaymentMessage(error.message)
+    } else {
+      setPayments(data || [])
+    }
+  }
+
+  function openPayment(member) {
+    setPaymentMember(member)
+    setPaymentAmount(String(member.fee || ''))
+    setPaymentMethod('Cash')
+    setPaymentMessage('')
+    setShowPaymentForm(true)
+  }
+
+  async function savePayment(e) {
+    e.preventDefault()
+    if (!paymentMember) return
+
+    setPaymentLoading(true)
+    setPaymentMessage('')
+
+    const { error } = await supabase.rpc(
+      'record_membership_payment',
+      {
+        p_member_id: paymentMember.id,
+        p_amount: Number(paymentAmount),
+        p_method: paymentMethod
+      }
+    )
+
+    setPaymentLoading(false)
+
+    if (error) {
+      setPaymentMessage(error.message)
+      return
+    }
+
+    setShowPaymentForm(false)
+    setPaymentMember(null)
+    await loadDashboard()
+    setPaymentMessage(
+      'Payment recorded and membership renewed successfully.'
+    )
   }
 
   async function handleAuth(e) {
@@ -357,6 +424,12 @@ export default function App() {
     ) || member.phone.includes(attendanceSearch)
   )
 
+  const filteredPayments = payments.filter(payment =>
+    (payment.members?.name || '').toLowerCase()
+      .includes(paymentSearch.toLowerCase()) ||
+    (payment.members?.phone || '').includes(paymentSearch)
+  )
+
   if (!session) {
     return (
       <main className="auth-page">
@@ -540,6 +613,50 @@ export default function App() {
         </div>
       </section>
 
+      <section className="payments-section">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">PAYMENT RECORDS</p>
+            <h2>Payments</h2>
+            <p className="muted">
+              Record payments and automatically renew memberships.
+            </p>
+          </div>
+        </div>
+
+        {paymentMessage && !showPaymentForm && (
+          <p className="message">{paymentMessage}</p>
+        )}
+
+        <input
+          className="search-input"
+          value={paymentSearch}
+          onChange={e => setPaymentSearch(e.target.value)}
+          placeholder="Search payment history..."
+        />
+
+        <div className="payment-list">
+          {filteredPayments.map(payment => (
+            <div className="payment-row" key={payment.id}>
+              <div className="payment-person">
+                <strong>{payment.members?.name || 'Member'}</strong>
+                <small>
+                  {payment.method} · {new Date(payment.paid_at).toLocaleString('en-IN')}
+                </small>
+              </div>
+
+              <strong className="payment-amount">
+                ₹{Number(payment.amount).toLocaleString('en-IN')}
+              </strong>
+            </div>
+          ))}
+
+          {filteredPayments.length === 0 && (
+            <p className="muted">No payments recorded yet.</p>
+          )}
+        </div>
+      </section>
+
       <section className="members-section">
         <div className="section-heading">
           <div>
@@ -609,169 +726,10 @@ export default function App() {
 
                   <div>
                     <button
-                      className="small-button"
-                      onClick={() => openEditMember(member)}
+                      className="small-button pay-button"
+                      onClick={() => openPayment(member)}
                     >
-                      Edit
+                      Pay
                     </button>
 
-                    <button
-                      className="small-button danger-button"
-                      onClick={() => deleteMember(member)}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {showMemberForm && (
-        <div
-          className="modal-backdrop"
-          onClick={e => {
-            if (e.target === e.currentTarget) {
-              setShowMemberForm(false)
-            }
-          }}
-        >
-          <section className="member-modal">
-            <div className="modal-heading">
-              <div>
-                <p className="eyebrow">MEMBER DETAILS</p>
-                <h2>
-                  {editingMember
-                    ? 'Edit member'
-                    : 'Add new member'}
-                </h2>
-              </div>
-
-              <button
-                className="close-button"
-                onClick={() => setShowMemberForm(false)}
-              >
-                ×
-              </button>
-            </div>
-
-            <form onSubmit={saveMember}>
-              <label>
-                Full name
-                <input
-                  value={memberForm.name}
-                  onChange={e =>
-                    updateMemberField('name', e.target.value)
-                  }
-                  placeholder="Member's name"
-                  maxLength={80}
-                  required
-                />
-              </label>
-
-              <label>
-                Phone number
-                <input
-                  type="tel"
-                  value={memberForm.phone}
-                  onChange={e =>
-                    updateMemberField('phone', e.target.value)
-                  }
-                  placeholder="10-digit mobile number"
-                  minLength={5}
-                  maxLength={20}
-                  required
-                />
-              </label>
-
-              <div className="form-two">
-                <label>
-                  Membership plan
-                  <select
-                    value={memberForm.plan}
-                    onChange={e => choosePlan(e.target.value)}
-                  >
-                    <option>Monthly</option>
-                    <option>Quarterly</option>
-                    <option>Half-yearly</option>
-                    <option>Yearly</option>
-                  </select>
-                </label>
-
-                <label>
-                  Fee (₹)
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={memberForm.fee}
-                    onChange={e =>
-                      updateMemberField('fee', e.target.value)
-                    }
-                    placeholder="e.g. 1500"
-                    required
-                  />
-                </label>
-              </div>
-
-              <div className="form-two">
-                <label>
-                  Start date
-                  <input
-                    type="date"
-                    value={memberForm.start_date}
-                    onChange={e =>
-                      updateMemberField('start_date', e.target.value)
-                    }
-                    required
-                  />
-                </label>
-
-                <label>
-                  Expiry date
-                  <input
-                    type="date"
-                    value={memberForm.expiry_date}
-                    onChange={e =>
-                      updateMemberField('expiry_date', e.target.value)
-                    }
-                    required
-                  />
-                </label>
-              </div>
-
-              <label>
-                Notes (optional)
-                <textarea
-                  value={memberForm.notes}
-                  onChange={e =>
-                    updateMemberField('notes', e.target.value)
-                  }
-                  placeholder="Any useful notes..."
-                  rows="3"
-                />
-              </label>
-
-              {memberMessage && (
-                <p className="message">{memberMessage}</p>
-              )}
-
-              <button
-                className="primary-button full-button"
-                disabled={memberLoading}
-              >
-                {memberLoading
-                  ? 'Saving...'
-                  : editingMember
-                    ? 'Save changes'
-                    : 'Add member'}
-              </button>
-            </form>
-          </section>
-        </div>
-      )}
-    </main>
-  )
-}
+          
