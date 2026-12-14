@@ -44,7 +44,7 @@ export default function App() {
     const {data:g,error}=await supabase.from('gyms').select('*').eq('owner_id',session.user.id).maybeSingle()
     if(error){setMessage(error.message);setBusy(false);return}
     setGym(g)
-    const isAdmin=session.user.email?.toLowerCase()==='harshjaudon6@gmail.com'
+    const isAdmin=session.user.email?.toLowerCase()==='harshjaudon7@gmail.com'
     if(!g){if(isAdmin){const {data:allReq,error:adminErr}=await supabase.from('gymflow_payment_requests').select('*,gyms(name,phone)').order('created_at',{ascending:false}).limit(200);if(!adminErr)setRequests(allReq||[]);else setSubMessage(adminErr.message)}setBusy(false);return}
     setProfile({name:g.name||'',phone:g.phone||'',address:g.address||''})
     const day=today(), week=addMonths(day,0)
