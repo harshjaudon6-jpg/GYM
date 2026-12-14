@@ -7,9 +7,14 @@ const monthsFor = p => p === 'Quarterly' ? 3 : p === 'Half-yearly' ? 6 : p === '
 const money = n => `₹${Number(n || 0).toLocaleString('en-IN')}`
 const status = d => !d ? 'Unknown' : d < today() ? 'Expired' : d === today() ? 'Expires today' : 'Active'
 function addMonths(date, months) {
-  const d = new Date(`${date}T12:00:00`)
-  d.setMonth(d.getMonth() + months)
-  return d.toLocaleDateString('en-CA')
+  // Clamp to the last valid day of the target month (e.g. Jan 31 + 1 month = Feb 28/29).
+  const [year, month, day] = date.split('-').map(Number)
+  const targetMonth = month - 1 + months
+  const targetYear = year + Math.floor(targetMonth / 12)
+  const normalizedMonth = ((targetMonth % 12) + 12) % 12
+  const lastDay = new Date(targetYear, normalizedMonth + 1, 0).getDate()
+  const result = new Date(targetYear, normalizedMonth, Math.min(day, lastDay), 12)
+  return `${result.getFullYear()}-${String(result.getMonth() + 1).padStart(2, '0')}-${String(result.getDate()).padStart(2, '0')}`
 }
 function downloadCSV(filename, rows) {
   if (!rows.length) { alert('No records to export.'); return }
@@ -55,7 +60,12 @@ export default function App() {
   const [profile, setProfile] = useState({ name: '', phone: '', address: '' })
   const [profileMessage, setProfileMessage] = useState('')
   const [profileLoading, setProfileLoading] = useState(false)
-  const [theme, setTheme] = useState(() => localStorage.getItem('gymflow-theme') || 'midnight')
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('gymflow-theme')
+      return ['midnight', 'slate', 'pearl'].includes(saved) ? saved : 'midnight'
+    } catch { return 'midnight' }
+  })
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
@@ -63,7 +73,9 @@ export default function App() {
     return () => data.subscription.unsubscribe()
   }, [])
 
-  useEffect(() => { localStorage.setItem('gymflow-theme', theme) }, [theme])
+  useEffect(() => {
+    try { localStorage.setItem('gymflow-theme', theme) } catch { /* Storage may be disabled by the browser. */ }
+  }, [theme])
 
   useEffect(() => {
     if (session) loadDashboard()
@@ -77,7 +89,9 @@ export default function App() {
     if (!g) return
     setProfile({ name: g.name || '', phone: g.phone || '', address: g.address || '' })
     const day = today()
-    const nextWeek = new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+    const nextWeekDate = new Date(`${day}T12:00:00+05:30`)
+    nextWeekDate.setDate(nextWeekDate.getDate() + 7)
+    const nextWeek = `${nextWeekDate.getFullYear()}-${String(nextWeekDate.getMonth() + 1).padStart(2, '0')}-${String(nextWeekDate.getDate()).padStart(2, '0')}`
     const sixMonthsAgo = new Date()
     sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5); sixMonthsAgo.setDate(1)
     const [mc, ar, pr, ex, history] = await Promise.all([
@@ -174,9 +188,11 @@ export default function App() {
   }
 
   function sendWhatsApp(m, kind = 'renewal') {
-    const digits = String(m.phone || '').replace(/\D/g, '')
-    if (digits.length < 10) { alert('Please add a valid phone number for this member.'); return }
-    const phone = digits.length === 10 ? `91${digits}` : digits
+    let digits = String(m.phone || '').replace(/\D/g, '')
+    if (digits.startsWith('0') && digits.length === 11) digits = digits.slice(1)
+    if (digits.length === 10) digits = `91${digits}`
+    if (!/^\d{11,15}$/.test(digits)) { alert('Enter a valid phone number with country code, or a 10-digit Indian number.'); return }
+    const phone = digits
     const gymLabel = gym?.name || 'our gym'
     const text = kind === 'expired'
       ? `Hi ${m.name}, your membership at ${gymLabel} has expired. Contact us to renew and continue your workouts.`
@@ -188,7 +204,8 @@ export default function App() {
   const shownMembers = members.filter(m => (m.name || '').toLowerCase().includes(memberSearch.toLowerCase()) || (m.phone || '').includes(memberSearch))
   const shownAttendance = members.filter(m => (m.name || '').toLowerCase().includes(attendanceSearch.toLowerCase()) || (m.phone || '').includes(attendanceSearch))
   const shownPayments = payments.filter(p => (p.members?.name || '').toLowerCase().includes(paymentSearch.toLowerCase()) || (p.members?.phone || '').includes(paymentSearch))
-  const alertMembers = members.filter(m => m.expiry_date && m.expiry_date <= new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }))
+  const alertCutoff = (() => { const d = new Date(`${today()}T12:00:00`); d.setDate(d.getDate() + 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+  const alertMembers = members.filter(m => m.expiry_date && m.expiry_date <= alertCutoff)
   function exportMembers() {
     downloadCSV('gymflow-members.csv', members.map(m => ({ Name: m.name, Phone: m.phone, Plan: m.plan, Fee: m.fee, Start: m.start_date, Expiry: m.expiry_date, Status: status(m.expiry_date), Notes: m.notes })))
   }
@@ -256,4 +273,41 @@ export default function App() {
     {page === 'payments' && <section className="page-content"><div className="section-heading"><div><p className="eyebrow">PAYMENT RECORDS</p><h1>Payments</h1><p className="muted">Latest {payments.length} recorded payments.</p></div><button className="secondary-button" onClick={exportPayments}>↓ Export CSV</button></div>
       <input className="search-input" value={paymentSearch} onChange={e => setPaymentSearch(e.target.value)} placeholder="Search by member..." />
       {paymentMessage && <p className="message">{paymentMessage}</p>}
-      <div className="payment-list">{shownPayments.lengt
+      <div className="payment-list">{shownPayments.length === 0 ? <p className="muted">No payments recorded yet.</p> : shownPayments.map(p => <article className="payment-row" key={p.id}><div><strong>{p.members?.name || 'Member'}</strong><small>{p.members?.phone || ''} · {p.method} · {new Date(p.paid_at).toLocaleString('en-IN')}</small></div><strong className="payment-amount">{money(p.amount)}</strong></article>)}</div>
+      <p className="muted">To record a payment, open Members and tap Pay beside a member.</p>
+    </section>}
+
+    {page === 'settings' && <section className="page-content"><div className="welcome"><p className="eyebrow">WORKSPACE</p><h1>Gym settings</h1><p className="muted">Manage your gym information and preferences.</p></div>
+      <section className="panel"><h2>Gym profile</h2><form onSubmit={saveProfile}>
+        <label>Gym name<input value={profile.name} onChange={e => setProfile(p => ({ ...p, name: e.target.value }))} required /></label>
+        <label>Phone number<input value={profile.phone} onChange={e => setProfile(p => ({ ...p, phone: e.target.value }))} placeholder="Gym contact number" /></label>
+        <label>Address<textarea value={profile.address} onChange={e => setProfile(p => ({ ...p, address: e.target.value }))} rows="3" placeholder="Gym address" /></label>
+        {profileMessage && <p className="message">{profileMessage}</p>}
+        <button disabled={profileLoading}>{profileLoading ? 'Saving...' : 'Save gym profile'}</button>
+      </form></section>
+      <section className="panel"><h2>Appearance</h2><p className="muted">Choose a minimal look for your workspace.</p><div className="theme-options">
+        <button type="button" className={theme === 'midnight' ? 'theme-choice selected' : 'theme-choice'} onClick={() => setTheme('midnight')}><span className="theme-swatch midnight-swatch" /><span><strong>Midnight</strong><small>Dark green</small></span>{theme === 'midnight' && <b>✓</b>}</button>
+        <button type="button" className={theme === 'slate' ? 'theme-choice selected' : 'theme-choice'} onClick={() => setTheme('slate')}><span className="theme-swatch slate-swatch" /><span><strong>Slate</strong><small>Charcoal blue</small></span>{theme === 'slate' && <b>✓</b>}</button>
+        <button type="button" className={theme === 'pearl' ? 'theme-choice selected' : 'theme-choice'} onClick={() => setTheme('pearl')}><span className="theme-swatch pearl-swatch" /><span><strong>Pearl</strong><small>Light and clean</small></span>{theme === 'pearl' && <b>✓</b>}</button>
+      </div></section>
+      <section className="panel"><h2>WhatsApp messaging</h2><p className="muted">Messages open in WhatsApp for your review. You must press Send. Automatic sending is not enabled.</p><div className="automation-status"><strong>Official WhatsApp automation: Not connected</strong><small>Future setup requires Meta WhatsApp Business Platform, a verified number, approved templates and secure API credentials.</small></div><button className="secondary-button" onClick={() => setPage('members')}>Open member messages</button></section>
+      <section className="panel"><h2>Data export</h2><p className="muted">Download copies of your records as CSV files.</p><div className="quick-actions"><button onClick={exportMembers}>Export members</button><button onClick={exportPayments}>Export payments</button></div></section>
+    </section>}
+
+    {memberModal && <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) setMemberModal(false) }}><section className="member-modal">
+      <div className="modal-heading"><div><p className="eyebrow">MEMBER DETAILS</p><h2>{editingMember ? 'Edit member' : 'Add new member'}</h2></div><button className="close-button" onClick={() => setMemberModal(false)}>×</button></div>
+      <form onSubmit={saveMember}><label>Full name<input value={memberForm.name} onChange={e => updateMember('name', e.target.value)} required maxLength={80} /></label><label>Phone number<input type="tel" value={memberForm.phone} onChange={e => updateMember('phone', e.target.value)} required minLength={5} maxLength={20} /></label>
+        <div className="form-two"><label>Plan<select value={memberForm.plan} onChange={e => choosePlan(e.target.value)}><option>Monthly</option><option>Quarterly</option><option>Half-yearly</option><option>Yearly</option></select></label><label>Fee (₹)<input type="number" min="0" value={memberForm.fee} onChange={e => updateMember('fee', e.target.value)} required /></label></div>
+        <div className="form-two"><label>Start date<input type="date" value={memberForm.start_date} onChange={e => updateMember('start_date', e.target.value)} required /></label><label>Expiry date<input type="date" value={memberForm.expiry_date} onChange={e => updateMember('expiry_date', e.target.value)} required /></label></div>
+        <label>Notes<textarea rows="3" value={memberForm.notes} onChange={e => updateMember('notes', e.target.value)} /></label>
+        {memberMessage && <p className="message">{memberMessage}</p>}<button disabled={memberLoading}>{memberLoading ? 'Saving...' : editingMember ? 'Save changes' : 'Add member'}</button>
+      </form>
+    </section></div>}
+
+    {paymentModal && paymentMember && <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) setPaymentModal(false) }}><section className="member-modal">
+      <div className="modal-heading"><div><p className="eyebrow">MEMBERSHIP PAYMENT</p><h2>Record payment</h2><p className="muted">{paymentMember.name} · {paymentMember.plan}</p></div><button className="close-button" onClick={() => setPaymentModal(false)}>×</button></div>
+      <form onSubmit={savePayment}><label>Amount (₹)<input type="number" min="1" step="0.01" value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)} required /></label><label>Method<select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option>Cash</option><option>UPI</option><option>Card</option><option>Bank transfer</option></select></label><p className="muted">This records payment and renews the membership for its full plan duration. Enter the full fee.</p>{paymentMessage && <p className="message">{paymentMessage}</p>}<button disabled={paymentLoading}>{paymentLoading ? 'Saving...' : 'Save payment'}</button></form>
+    </section></div>}
+    <div className="mobile-nav-spacer" />
+  </main>
+}
