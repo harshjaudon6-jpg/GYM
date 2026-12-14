@@ -6,22 +6,18 @@ const blankMember = { name: '', phone: '', plan: 'Monthly', fee: '', start_date:
 const monthsFor = p => p === 'Quarterly' ? 3 : p === 'Half-yearly' ? 6 : p === 'Yearly' ? 12 : 1
 const money = n => `₹${Number(n || 0).toLocaleString('en-IN')}`
 const status = d => !d ? 'Unknown' : d < today() ? 'Expired' : d === today() ? 'Expires today' : 'Active'
-
 function addMonths(date, months) {
   const d = new Date(`${date}T12:00:00`)
   d.setMonth(d.getMonth() + months)
   return d.toLocaleDateString('en-CA')
 }
-
 function downloadCSV(filename, rows) {
   if (!rows.length) { alert('No records to export.'); return }
   const columns = Object.keys(rows[0])
   const csv = [columns.join(','), ...rows.map(row => columns.map(k => `"${String(row[k] ?? '').replaceAll('"', '""')}"`).join(','))].join('\n')
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
   const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
+  a.href = url; a.download = filename; a.click()
   URL.revokeObjectURL(url)
 }
 
@@ -38,6 +34,7 @@ export default function App() {
   const [members, setMembers] = useState([])
   const [attendance, setAttendance] = useState([])
   const [payments, setPayments] = useState([])
+  const [analyticsPayments, setAnalyticsPayments] = useState([])
   const [stats, setStats] = useState({ members: 0, attendance: 0, collections: 0, expiring: 0 })
   const [memberSearch, setMemberSearch] = useState('')
   const [attendanceSearch, setAttendanceSearch] = useState('')
@@ -58,6 +55,7 @@ export default function App() {
   const [profile, setProfile] = useState({ name: '', phone: '', address: '' })
   const [profileMessage, setProfileMessage] = useState('')
   const [profileLoading, setProfileLoading] = useState(false)
+  const [theme, setTheme] = useState(() => localStorage.getItem('gymflow-theme') || 'midnight')
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
@@ -65,9 +63,11 @@ export default function App() {
     return () => data.subscription.unsubscribe()
   }, [])
 
+  useEffect(() => { localStorage.setItem('gymflow-theme', theme) }, [theme])
+
   useEffect(() => {
     if (session) loadDashboard()
-    else { setGym(null); setMembers([]); setAttendance([]); setPayments([]) }
+    else { setGym(null); setMembers([]); setAttendance([]); setPayments([]); setAnalyticsPayments([]) }
   }, [session])
 
   async function loadDashboard() {
@@ -78,12 +78,16 @@ export default function App() {
     setProfile({ name: g.name || '', phone: g.phone || '', address: g.address || '' })
     const day = today()
     const nextWeek = new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-    const [mc, ar, pr, ex] = await Promise.all([
+    const sixMonthsAgo = new Date()
+    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5); sixMonthsAgo.setDate(1)
+    const [mc, ar, pr, ex, history] = await Promise.all([
       supabase.from('members').select('id', { count: 'exact', head: true }).eq('gym_id', g.id),
       supabase.from('attendance').select('id,member_id,checked_in_at').eq('gym_id', g.id).eq('attendance_date', day),
       supabase.from('payments').select('amount').eq('gym_id', g.id).gte('paid_at', `${day}T00:00:00+05:30`).lt('paid_at', `${day}T23:59:59+05:30`),
-      supabase.from('members').select('id', { count: 'exact', head: true }).eq('gym_id', g.id).gte('expiry_date', day).lte('expiry_date', nextWeek)
+      supabase.from('members').select('id', { count: 'exact', head: true }).eq('gym_id', g.id).lte('expiry_date', nextWeek),
+      supabase.from('payments').select('amount,paid_at').eq('gym_id', g.id).gte('paid_at', sixMonthsAgo.toISOString()).order('paid_at')
     ])
+    setAnalyticsPayments(history.data || [])
     setAttendance(ar.data || [])
     setStats({ members: mc.count || 0, attendance: ar.data?.length || 0, collections: (pr.data || []).reduce((s, x) => s + Number(x.amount), 0), expiring: ex.count || 0 })
     await Promise.all([loadMembers(g.id), loadPayments(g.id)])
@@ -94,13 +98,11 @@ export default function App() {
     const { data, error } = await supabase.from('members').select('*').eq('gym_id', id).order('created_at', { ascending: false })
     if (error) setMemberMessage(error.message); else setMembers(data || [])
   }
-
   async function loadPayments(id = gym?.id) {
     if (!id) return
     const { data, error } = await supabase.from('payments').select('id,amount,method,paid_at,members(name,phone)').eq('gym_id', id).order('paid_at', { ascending: false }).limit(500)
     if (error) setPaymentMessage(error.message); else setPayments(data || [])
   }
-
   async function handleAuth(e) {
     e.preventDefault(); setLoading(true); setMessage('')
     const result = mode === 'signup'
@@ -110,32 +112,25 @@ export default function App() {
     if (result.error) setMessage(result.error.message)
     else if (mode === 'signup' && !result.data.session) setMessage('Account created! Check your email to confirm your account.')
   }
-
   async function resetPassword() {
     if (!email) { setMessage('Enter your email address first.'); return }
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
     setMessage(error ? error.message : 'Password reset email sent.')
   }
-
   async function logout() { await supabase.auth.signOut(); setGym(null) }
-
   function openAddMember() {
     setEditingMember(null); setMemberForm({ ...blankMember, start_date: today() }); setMemberMessage(''); setMemberModal(true)
   }
-
   function openEditMember(m) {
     setEditingMember(m)
     setMemberForm({ name: m.name || '', phone: m.phone || '', plan: m.plan || 'Monthly', fee: String(m.fee ?? ''), start_date: m.start_date || today(), expiry_date: m.expiry_date || '', notes: m.notes || '' })
     setMemberMessage(''); setMemberModal(true)
   }
-
   function updateMember(k, v) { setMemberForm(f => ({ ...f, [k]: v })) }
-
   function choosePlan(plan) {
     const start = memberForm.start_date || today()
     setMemberForm(f => ({ ...f, plan, expiry_date: addMonths(start, monthsFor(plan)) }))
   }
-
   async function saveMember(e) {
     e.preventDefault(); setMemberLoading(true); setMemberMessage('')
     const payload = { gym_id: gym.id, name: memberForm.name.trim(), phone: memberForm.phone.trim(), plan: memberForm.plan, fee: Number(memberForm.fee || 0), start_date: memberForm.start_date, expiry_date: memberForm.expiry_date, notes: memberForm.notes.trim() }
@@ -146,13 +141,11 @@ export default function App() {
     if (result.error) { setMemberMessage(result.error.message); return }
     setMemberModal(false); await loadDashboard()
   }
-
   async function deleteMember(m) {
     if (!window.confirm(`Delete ${m.name} from your member list?`)) return
     const { error } = await supabase.from('members').delete().eq('id', m.id).eq('gym_id', gym.id)
     if (error) setMemberMessage(error.message); else await loadDashboard()
   }
-
   async function checkIn(m) {
     setAttendanceLoading(m.id); setAttendanceMessage('')
     const { error } = await supabase.from('attendance').insert({ gym_id: gym.id, member_id: m.id })
@@ -160,11 +153,9 @@ export default function App() {
     if (error) { setAttendanceMessage(error.code === '23505' ? 'Already checked in today.' : error.message); return }
     await loadDashboard(); setAttendanceMessage(`${m.name} checked in successfully.`)
   }
-
   function openPayment(m) {
     setPaymentMember(m); setPaymentAmount(String(m.fee || '')); setPaymentMethod('Cash'); setPaymentMessage(''); setPaymentModal(true)
   }
-
   async function savePayment(e) {
     e.preventDefault()
     if (!paymentMember || Number(paymentAmount) <= 0) { setPaymentMessage('Enter a valid payment amount.'); return }
@@ -174,7 +165,6 @@ export default function App() {
     if (error) { setPaymentMessage(error.message); return }
     setPaymentModal(false); setPaymentMember(null); await loadDashboard()
   }
-
   async function saveProfile(e) {
     e.preventDefault(); setProfileLoading(true); setProfileMessage('')
     const { data, error } = await supabase.from('gyms').update({ name: profile.name.trim(), phone: profile.phone.trim(), address: profile.address.trim() }).eq('id', gym.id).select().single()
@@ -183,11 +173,22 @@ export default function App() {
     else { setGym(data); setProfileMessage('Gym profile saved successfully.') }
   }
 
+  function sendWhatsApp(m, kind = 'renewal') {
+    const digits = String(m.phone || '').replace(/\D/g, '')
+    if (digits.length < 10) { alert('Please add a valid phone number for this member.'); return }
+    const phone = digits.length === 10 ? `91${digits}` : digits
+    const gymLabel = gym?.name || 'our gym'
+    const text = kind === 'expired'
+      ? `Hi ${m.name}, your membership at ${gymLabel} has expired. Contact us to renew and continue your workouts.`
+      : `Hi ${m.name}, your membership at ${gymLabel} expires on ${m.expiry_date}. Please contact us to renew. Thank you!`
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')
+  }
+
   const checkedIn = new Set(attendance.map(x => x.member_id))
   const shownMembers = members.filter(m => (m.name || '').toLowerCase().includes(memberSearch.toLowerCase()) || (m.phone || '').includes(memberSearch))
   const shownAttendance = members.filter(m => (m.name || '').toLowerCase().includes(attendanceSearch.toLowerCase()) || (m.phone || '').includes(attendanceSearch))
   const shownPayments = payments.filter(p => (p.members?.name || '').toLowerCase().includes(paymentSearch.toLowerCase()) || (p.members?.phone || '').includes(paymentSearch))
-
+  const alertMembers = members.filter(m => m.expiry_date && m.expiry_date <= new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }))
   function exportMembers() {
     downloadCSV('gymflow-members.csv', members.map(m => ({ Name: m.name, Phone: m.phone, Plan: m.plan, Fee: m.fee, Start: m.start_date, Expiry: m.expiry_date, Status: status(m.expiry_date), Notes: m.notes })))
   }
@@ -210,11 +211,16 @@ export default function App() {
     <p className="switch-mode">{mode === 'signup' ? 'Already have an account?' : "Don't have an account?"} <button className="text-button" onClick={() => { setMode(mode === 'signup' ? 'login' : 'signup'); setMessage('') }}>{mode === 'signup' ? 'Sign in' : 'Create account'}</button></p>
   </section></main>
 
-  const nav = [
-    ['dashboard', '⌂', 'Home'], ['members', '♙', 'Members'], ['attendance', '✓', 'Check-in'], ['payments', '₹', 'Payments'], ['settings', '⚙', 'Settings']
-  ]
+  const nav = [['dashboard', '⌂', 'Home'], ['members', '♙', 'Members'], ['attendance', '✓', 'Check-in'], ['payments', '₹', 'Payments'], ['settings', '⚙', 'Settings']]
+  const monthBars = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 5 + i)
+    const key = d.toISOString().slice(0, 7)
+    const total = analyticsPayments.filter(p => String(p.paid_at).slice(0, 7) === key).reduce((sum, p) => sum + Number(p.amount), 0)
+    return { key, label: d.toLocaleDateString('en-IN', { month: 'short' }), total }
+  })
+  const maxRevenue = Math.max(1, ...monthBars.map(x => x.total))
 
-  return <main className="dashboard app-shell">
+  return <main className="dashboard app-shell" data-theme={theme}>
     <header className="topbar"><div><div className="brand">GYM<span>FLOW</span></div><small className="muted">{gym?.name || 'Owner workspace'}</small></div><button className="logout" onClick={logout}>Log out</button></header>
     <nav className="app-nav">{nav.map(([id, icon, label]) => <button key={id} className={page === id ? 'nav-item active' : 'nav-item'} onClick={() => setPage(id)}><span>{icon}</span>{label}</button>)}</nav>
 
@@ -224,9 +230,11 @@ export default function App() {
         <article className="stat-card"><p>Total members</p><h2>{stats.members}</h2></article>
         <article className="stat-card"><p>Today's attendance</p><h2>{stats.attendance}</h2></article>
         <article className="stat-card"><p>Today's collection</p><h2>{money(stats.collections)}</h2></article>
-        <article className="stat-card"><p>Expiring in 7 days</p><h2>{stats.expiring}</h2></article>
+        <article className="stat-card"><p>Expiring / expired</p><h2>{stats.expiring}</h2></article>
       </div>
-      <section className="panel"><div className="section-heading"><div><p className="eyebrow">QUICK ACTIONS</p><h2>Manage your gym</h2></div></div><div className="quick-actions"><button onClick={openAddMember}>＋ Add member</button><button onClick={() => setPage('attendance')}>✓ Take attendance</button><button onClick={() => setPage('payments')}>₹ View payments</button></div></section>
+      <section className="panel"><p className="eyebrow">QUICK ACTIONS</p><h2>Manage your gym</h2><div className="quick-actions"><button onClick={openAddMember}>＋ Add member</button><button onClick={() => setPage('attendance')}>✓ Take attendance</button><button onClick={() => setPage('payments')}>₹ View payments</button></div></section>
+      <section className="panel"><p className="eyebrow">REVENUE ANALYTICS</p><h2>Last 6 months</h2><div className="analytics-bars">{monthBars.map(m => <div className="analytics-bar" key={m.key}><strong>{money(m.total)}</strong><div className="bar-track"><i style={{ height: `${Math.max(3, m.total / maxRevenue * 100)}%` }} /></div><small>{m.label}</small></div>)}</div><p className="muted tiny">Based on payments recorded in GymFlow.</p></section>
+      <section className="panel"><p className="eyebrow">MEMBERSHIP ALERTS</p><h2>Expiring soon or expired</h2>{alertMembers.length ? alertMembers.slice(0, 12).map(m => <div className="alert-member" key={m.id}><div><strong>{m.name}</strong><small>{status(m.expiry_date)} · {m.expiry_date}</small></div><button className="small-button" onClick={() => sendWhatsApp(m, status(m.expiry_date) === 'Expired' ? 'expired' : 'renewal')}>WhatsApp</button></div>) : <p className="muted">No membership alerts right now.</p>}</section>
     </section>}
 
     {page === 'members' && <section className="page-content"><div className="section-heading"><div><p className="eyebrow">GYM DATABASE</p><h1>Members</h1><p className="muted">Add, search and manage memberships.</p></div><button className="primary-button" onClick={openAddMember}>＋ Add member</button></div>
@@ -234,7 +242,7 @@ export default function App() {
       {memberMessage && !memberModal && <p className="message">{memberMessage}</p>}
       {shownMembers.length === 0 ? <div className="empty-state"><h3>No members found</h3><p className="muted">Add your first member or change your search.</p></div> : <div className="member-list">{shownMembers.map(m => <article className="member-card" key={m.id}>
         <div className="member-main"><div className="member-avatar">{(m.name || '?').charAt(0).toUpperCase()}</div><div className="member-info"><h3>{m.name}</h3><p>{m.phone} · {m.plan}</p><small>Expires: {m.expiry_date}</small></div><span className={`status-pill ${status(m.expiry_date).toLowerCase().replaceAll(' ', '-')}`}>{status(m.expiry_date)}</span></div>
-        <div className="member-bottom"><strong>{money(m.fee)}</strong><div><button className="small-button pay-button" onClick={() => openPayment(m)}>Pay</button><button className="small-button" onClick={() => openEditMember(m)}>Edit</button><button className="small-button danger-button" onClick={() => deleteMember(m)}>Delete</button></div></div>
+        <div className="member-bottom"><strong>{money(m.fee)}</strong><div><button className="small-button pay-button" onClick={() => openPayment(m)}>Pay</button><button className="small-button" onClick={() => sendWhatsApp(m, status(m.expiry_date) === 'Expired' ? 'expired' : 'renewal')}>WhatsApp</button><button className="small-button" onClick={() => openEditMember(m)}>Edit</button><button className="small-button danger-button" onClick={() => deleteMember(m)}>Delete</button></div></div>
       </article>)}</div>}
       <button className="secondary-button" onClick={exportMembers}>↓ Export members CSV</button>
     </section>}
@@ -248,35 +256,4 @@ export default function App() {
     {page === 'payments' && <section className="page-content"><div className="section-heading"><div><p className="eyebrow">PAYMENT RECORDS</p><h1>Payments</h1><p className="muted">Latest {payments.length} recorded payments.</p></div><button className="secondary-button" onClick={exportPayments}>↓ Export CSV</button></div>
       <input className="search-input" value={paymentSearch} onChange={e => setPaymentSearch(e.target.value)} placeholder="Search by member..." />
       {paymentMessage && <p className="message">{paymentMessage}</p>}
-      <div className="payment-list">{shownPayments.length === 0 ? <p className="muted">No payments recorded yet.</p> : shownPayments.map(p => <article className="payment-row" key={p.id}><div><strong>{p.members?.name || 'Member'}</strong><small>{p.members?.phone || ''} · {p.method} · {new Date(p.paid_at).toLocaleString('en-IN')}</small></div><strong className="payment-amount">{money(p.amount)}</strong></article>)}</div>
-      <p className="muted">To record a payment, open Members and tap Pay beside a member.</p>
-    </section>}
-
-    {page === 'settings' && <section className="page-content"><div className="welcome"><p className="eyebrow">WORKSPACE</p><h1>Gym settings</h1><p className="muted">Manage your gym information and export your data.</p></div>
-      <section className="panel"><h2>Gym profile</h2><form onSubmit={saveProfile}>
-        <label>Gym name<input value={profile.name} onChange={e => setProfile(p => ({ ...p, name: e.target.value }))} required /></label>
-        <label>Phone number<input value={profile.phone} onChange={e => setProfile(p => ({ ...p, phone: e.target.value }))} placeholder="Gym contact number" /></label>
-        <label>Address<textarea value={profile.address} onChange={e => setProfile(p => ({ ...p, address: e.target.value }))} rows="3" placeholder="Gym address" /></label>
-        {profileMessage && <p className="message">{profileMessage}</p>}
-        <button disabled={profileLoading}>{profileLoading ? 'Saving...' : 'Save gym profile'}</button>
-      </form></section>
-      <section className="panel"><h2>Data export</h2><p className="muted">Download copies of your records as CSV files.</p><div className="quick-actions"><button onClick={exportMembers}>Export members</button><button onClick={exportPayments}>Export payments</button></div></section>
-    </section>}
-
-    {memberModal && <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) setMemberModal(false) }}><section className="member-modal">
-      <div className="modal-heading"><div><p className="eyebrow">MEMBER DETAILS</p><h2>{editingMember ? 'Edit member' : 'Add new member'}</h2></div><button className="close-button" onClick={() => setMemberModal(false)}>×</button></div>
-      <form onSubmit={saveMember}><label>Full name<input value={memberForm.name} onChange={e => updateMember('name', e.target.value)} required maxLength={80} /></label><label>Phone number<input type="tel" value={memberForm.phone} onChange={e => updateMember('phone', e.target.value)} required minLength={5} maxLength={20} /></label>
-        <div className="form-two"><label>Plan<select value={memberForm.plan} onChange={e => choosePlan(e.target.value)}><option>Monthly</option><option>Quarterly</option><option>Half-yearly</option><option>Yearly</option></select></label><label>Fee (₹)<input type="number" min="0" value={memberForm.fee} onChange={e => updateMember('fee', e.target.value)} required /></label></div>
-        <div className="form-two"><label>Start date<input type="date" value={memberForm.start_date} onChange={e => updateMember('start_date', e.target.value)} required /></label><label>Expiry date<input type="date" value={memberForm.expiry_date} onChange={e => updateMember('expiry_date', e.target.value)} required /></label></div>
-        <label>Notes<textarea rows="3" value={memberForm.notes} onChange={e => updateMember('notes', e.target.value)} /></label>
-        {memberMessage && <p className="message">{memberMessage}</p>}<button disabled={memberLoading}>{memberLoading ? 'Saving...' : editingMember ? 'Save changes' : 'Add member'}</button>
-      </form>
-    </section></div>}
-
-    {paymentModal && paymentMember && <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) setPaymentModal(false) }}><section className="member-modal">
-      <div className="modal-heading"><div><p className="eyebrow">MEMBERSHIP PAYMENT</p><h2>Record payment</h2><p className="muted">{paymentMember.name} · {paymentMember.plan}</p></div><button className="close-button" onClick={() => setPaymentModal(false)}>×</button></div>
-      <form onSubmit={savePayment}><label>Amount (₹)<input type="number" min="1" step="0.01" value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)} required /></label><label>Method<select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option>Cash</option><option>UPI</option><option>Card</option><option>Bank transfer</option></select></label><p className="muted">This records payment and renews the membership for its full plan duration. Enter the full fee.</p>{paymentMessage && <p className="message">{paymentMessage}</p>}<button disabled={paymentLoading}>{paymentLoading ? 'Saving...' : 'Save payment'}</button></form>
-    </section></div>}
-    <div className="mobile-nav-spacer" />
-  </main>
-}
+      <div className="payment-list">{shownPayments.lengt
