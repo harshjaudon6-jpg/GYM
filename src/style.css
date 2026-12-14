@@ -395,3 +395,77 @@ form button:disabled {
 }
 
 
+/* Payment management */
+.payments-section {
+  margin-top: 26px;
+  padding: 23px;
+  border: 1px solid #29372e;
+  border-radius: 18px;
+  background: #171e19;
+}
+
+.payments-section h2 {
+  margin: 5px 0;
+  font-size: 23px;
+}
+
+.payments-section .eyebrow {
+  margin: 0;
+}
+
+.payments-section .muted {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.payment-list {
+  display: grid;
+  gap: 10px;
+}
+
+.payment-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px;
+  border: 1px solid #303d34;
+  border-radius: 12px;
+  background: #111813;
+}
+
+.payment-person {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.payment-person strong {
+  font-size: 14px;
+}
+
+.payment-person small {
+  color: #9aa79e;
+  font-size: 11px;
+}
+
+.payment-amount {
+  color: #8ee0a6;
+  white-space: nowrap;
+}
+
+.pay-button {
+  color: #8ee0a6;
+  border-color: #557a5e;
+}
+
+@media (max-width: 480px) {
+  .payments-section {
+    padding: 16px;
+  }
+
+  .payment-row {
+    padding: 11px;
+  }
+}
+
