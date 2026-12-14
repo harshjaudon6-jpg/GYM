@@ -10,3 +10,17 @@ form{display:grid;gap:15px;margin-top:20px}label{display:grid;gap:7px;font-size:
 @media(min-width:700px){.stats-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.dashboard{padding:35px}.app-nav{position:sticky;top:8px;z-index:5}}
 @media(max-width:650px){.dashboard{padding:16px 16px 100px}.app-nav{position:fixed;z-index:10;left:9px;right:9px;bottom:8px;margin:0;padding:6px 3px;gap:2px;border-radius:15px;background:var(--surface);box-shadow:0 8px 30px #0007}.nav-item{flex-direction:column;gap:3px;padding:7px 2px;font-size:10px}.nav-item span{font-size:18px}.mobile-nav-spacer{display:block;height:8px}.section-heading{align-items:flex-start}}
 @media(max-width:480px){.auth-card{padding:22px}.member-main{flex-wrap:wrap}.member-info{min-width:calc(100% - 60px)}.status-pill{margin-left:52px}.form-two{grid-template-columns:1fr}.member-modal,.panel{padding:16px}.member-bottom{align-items:flex-start;flex-direction:column}.member-bottom div{width:100%}.member-bottom .small-button{flex:1}.owner-plan-grid{gap:6px}.owner-plan-card{padding:10px 7px}.owner-plan-card b{font-size:16px}.analytics-bars{gap:6px}.analytics-bar strong{font-size:9px}}
+
+/* Manual UPI billing and admin review */
+.upi-payment{margin:18px 0;padding:18px;border:1px solid var(--line,rgba(255,255,255,.14));border-radius:16px;text-align:center;background:var(--panel-soft,rgba(255,255,255,.035))}
+.upi-payment h3,.admin-approval h3,.renewal-reminder h3{margin:0 0 12px}
+.upi-payment img{display:block;width:min(100%,320px);height:auto;margin:12px auto;border-radius:12px;background:#fff}
+.upi-payment p{margin:8px 0}
+.billing-submit{display:grid;gap:12px;margin:16px 0}
+.billing-submit label,.admin-approval label{display:grid;gap:7px;font-weight:600}
+.billing-submit input,.admin-approval input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line,rgba(255,255,255,.18));background:var(--input-bg,transparent);color:inherit}
+.admin-approval,.renewal-reminder{margin-top:20px;padding:16px;border:1px solid var(--line,rgba(255,255,255,.14));border-radius:14px}
+.admin-request{display:grid;gap:7px;padding:13px 0;border-top:1px solid var(--line,rgba(255,255,255,.12))}
+.admin-request small{color:var(--muted,#999);overflow-wrap:anywhere}
+.admin-request .quick-actions{margin-top:5px}
+.payment-warning{margin:12px 0;padding:12px;border:1px solid #d97706;border-radius:10px;background:rgba(217,119,6,.12);color:inherit;font-size:.9rem;line-height:1.5;text-align:left}
